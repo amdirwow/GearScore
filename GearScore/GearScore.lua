@@ -1351,6 +1351,136 @@ function GearScore_FixRecordItemTooltip(Tooltip, Record, Slot, Name)
 	Tooltip:Show()
 end
 
+-- Snapshot of a tooltip: one entry per line with texts, colors and the texture
+-- (socket/gem icon) that sits on that line.
+GS_EmptySocketTextures = {
+	{ "EMPTY_SOCKET_RED", "Interface\\ItemSocketingFrame\\UI-EmptySocket-Red" },
+	{ "EMPTY_SOCKET_YELLOW", "Interface\\ItemSocketingFrame\\UI-EmptySocket-Yellow" },
+	{ "EMPTY_SOCKET_BLUE", "Interface\\ItemSocketingFrame\\UI-EmptySocket-Blue" },
+	{ "EMPTY_SOCKET_META", "Interface\\ItemSocketingFrame\\UI-EmptySocket-Meta" },
+	{ "EMPTY_SOCKET_NO_COLOR", "Interface\\ItemSocketingFrame\\UI-EmptySocket-Prismatic" },
+}
+
+function GearScore_EmptySocketTexture(Text)
+	if not Text then return nil; end
+	for _, Entry in ipairs(GS_EmptySocketTextures) do
+		local Label = _G[Entry[1]]
+		if Label and Text == Label then return Entry[2], Entry[1]; end
+	end
+	return nil
+end
+
+function GearScore_TooltipTextureLine(TipName, Texture, Count)
+	for n = 1, (Texture:GetNumPoints() or 0) do
+		local _, Relative = Texture:GetPoint(n)
+		local RelName = Relative and Relative.GetName and Relative:GetName()
+		local Index = RelName and string.match(RelName, "^"..TipName.."Text[LR][ei][fg]h?t?(%d+)$")
+		if Index then return tonumber(Index); end
+	end
+	local _, Center = Texture:GetCenter()
+	if not Center then return nil; end
+	local Best, BestDist = nil, nil
+	for i = 1, Count do
+		local Left = _G[TipName.."TextLeft"..i]
+		local Top, Bottom = Left and Left:GetTop(), Left and Left:GetBottom()
+		if Top and Bottom then
+			local Dist = math.abs((Top + Bottom) / 2 - Center)
+			if not BestDist or Dist < BestDist then Best, BestDist = i, Dist; end
+		end
+	end
+	return Best
+end
+
+function GearScore_SnapshotTooltip(Tooltip)
+	local TipName = Tooltip and Tooltip:GetName()
+	if not TipName then return nil; end
+	local Lines = {}
+	local Count = Tooltip:NumLines() or 0
+	for i = 1, Count do
+		local Left = _G[TipName.."TextLeft"..i]
+		local Right = _G[TipName.."TextRight"..i]
+		local Line = {}
+		if Left and Left:IsShown() then
+			Line.Left = Left:GetText()
+			Line.LR, Line.LG, Line.LB = Left:GetTextColor()
+		end
+		if Right and Right:IsShown() then
+			Line.Right = Right:GetText()
+			Line.RR, Line.RG, Line.RB = Right:GetTextColor()
+		end
+		Lines[i] = Line
+	end
+	for t = 1, 30 do
+		local Texture = _G[TipName.."Texture"..t]
+		if not Texture then break; end
+		if Texture:IsShown() and Texture:GetTexture() then
+			local Index = GearScore_TooltipTextureLine(TipName, Texture, Count)
+			if Index and Lines[Index] and not Lines[Index].Texture then
+				Lines[Index].Texture = Texture:GetTexture()
+			end
+		end
+	end
+	for _, Line in ipairs(Lines) do
+		if not Line.Texture then Line.Texture = GearScore_EmptySocketTexture(Line.Left); end
+	end
+	return Lines
+end
+
+function GearScore_IsPrismaticSocketLine(Line)
+	if not Line then return false; end
+	if EMPTY_SOCKET_NO_COLOR and Line.Left == EMPTY_SOCKET_NO_COLOR then return true; end
+	return Line.Texture and string.find(string.lower(Line.Texture), "emptysocket%-prismatic") and true or false
+end
+
+function GearScore_FindPrismaticSocketLine(Tooltip)
+	local Lines = GearScore_SnapshotTooltip(Tooltip)
+	if not Lines then return nil; end
+	local Found = nil
+	for i, Line in ipairs(Lines) do
+		if GearScore_IsPrismaticSocketLine(Line) then
+			if not Found then
+				local Prev = Lines[i - 1]
+				Found = { Line = Line, PrevText = Prev and Prev.Left, Count = 0 }
+			end
+			Found.Count = Found.Count + 1
+		end
+	end
+	GearScore_TransmogSetDebug("native prismatic sockets: "..tostring(Found and Found.Count or 0).." of "..tostring(table.getn(Lines)).." lines")
+	return Found
+end
+
+function GearScore_RestorePrismaticSocketLine(Tooltip, Buckle)
+	local Lines = GearScore_SnapshotTooltip(Tooltip)
+	if not Lines or table.getn(Lines) == 0 then return; end
+	local Have = 0
+	local LastSocket = nil
+	local InsertAfter = nil
+	for i, Line in ipairs(Lines) do
+		if GearScore_IsPrismaticSocketLine(Line) then Have = Have + 1; end
+		if i > 1 and Line.Texture then LastSocket = i; end
+		if Buckle.PrevText and Line.Left == Buckle.PrevText and not InsertAfter then InsertAfter = i; end
+	end
+	GearScore_TransmogSetDebug("rebuilt prismatic sockets: "..tostring(Have).." native: "..tostring(Buckle.Count))
+	if Have >= Buckle.Count then return; end
+	InsertAfter = InsertAfter or LastSocket or table.getn(Lines)
+	for n = 1, Buckle.Count - Have do
+		table.insert(Lines, InsertAfter + 1, Buckle.Line)
+	end
+	GearScore_TransmogSetDebug("restore buckle socket after line "..tostring(InsertAfter))
+
+	Tooltip:ClearLines()
+	for _, Line in ipairs(Lines) do
+		local Left = Line.Left or " "
+		if Line.Right then
+			Tooltip:AddDoubleLine(Left, Line.Right, Line.LR or 1, Line.LG or 1, Line.LB or 1, Line.RR or 1, Line.RG or 1, Line.RB or 1)
+		else
+			Tooltip:AddLine(Left, Line.LR or 1, Line.LG or 1, Line.LB or 1, 1)
+		end
+		if Line.Texture then Tooltip:AddTexture(Line.Texture); end
+	end
+	Tooltip:Show()
+end
+
 function GearScore_FixTransmogSetTooltip(Tooltip, UnitToken, Slot)
 	if not Tooltip or not UnitToken or not Slot then return; end
 	Slot = tonumber(Slot)
@@ -1409,8 +1539,12 @@ function GearScore_FixTransmogSetTooltip(Tooltip, UnitToken, Slot)
 		-- appearance item's set block. Comparing IDs is therefore not sufficient:
 		-- always rebuild an equipment tooltip from the real equipped item code.
 		GearScore_TransmogSetDebug("replace visible item "..tostring(VisibleItemId).." with real item "..tostring(RealItemId).." in slot "..tostring(Slot))
+		-- The belt buckle socket lives on the item instance, not in the item
+		-- link, so SetHyperlink drops it. Remember it from the native tooltip.
+		local BuckleSocket = (Slot == 6) and GearScore_FindPrismaticSocketLine(Tooltip) or nil
 		Tooltip:ClearLines()
 		Tooltip:SetHyperlink("item:"..RealItemCode)
+		if BuckleSocket then GearScore_RestorePrismaticSocketLine(Tooltip, BuckleSocket); end
 	end
 	GearScore_TransmogSetDebug("tooltip "..Name.." slot "..tostring(Slot).." real="..tostring(RealItemCode).." source="..tostring(Record.Scanned))
 	GearScore_FixRecordItemTooltip(Tooltip, Record, Slot, Name)
