@@ -150,6 +150,12 @@ function GearScore_OnEvent(GS_Nil, GS_EventName, GS_Prefix, GS_AddonMessage, GS_
  				tinsert(tbl, v)
 			end
 			if ( tbl[1] == UnitName("player") ) or (( tbl[11] ~= GS_Sender ) and ( tbl[11] ~= " ") ) then return; end
+			-- The server's record is the real equipment and is re-requested whenever
+			-- the player is looked at. A guildmate's broadcast (possibly from the
+			-- original GearScore, which scores transmog appearances) used to replace
+			-- it, together with its sets, sockets and stats.
+			local ServerRecord = GS_Data[GetRealmName()].Players[tbl[1]]
+			if ServerRecord and ServerRecord.Scanned == "Server" then return; end
 			if ( tbl[1] ) and ( tbl[2] ) and ( tbl[3] ) then
 				--IF No GearScore Record was Found
 				if not ( GS_Data[GetRealmName()].Players[tbl[1]] ) then
@@ -469,8 +475,14 @@ function GearScore_PumpServerItemRequests()
 	if DisplayName and GS_ServerRequestState[DisplayName] and GS_ServerRequestState[DisplayName].Queued then
 		RequestName = DisplayName
 	else
+		-- The player under the cursor goes before a tab's roster refresh queue.
 		for Name, State in pairs(GS_ServerRequestState) do
-			if State.Queued then RequestName = Name; break; end
+			if State.Queued and State.Hover then RequestName = Name; break; end
+		end
+		if not RequestName then
+			for Name, State in pairs(GS_ServerRequestState) do
+				if State.Queued then RequestName = Name; break; end
+			end
 		end
 	end
 	if not RequestName then return; end
@@ -529,6 +541,38 @@ end
 function GearScore_RequestSelfServerItemData(Force)
 	local Name = UnitName("player")
 	if Name then GearScore_RequestServerItemData(Name, Force); end
+end
+
+-- The player tooltip used to show whatever score was saved, however old: it
+-- never asked the server. Ask on hover now. The bridge answers one request per
+-- two seconds, so only the player still under the cursor keeps a place in the
+-- queue - hover requests for people the cursor has already left are dropped.
+function GearScore_RequestHoverServerItemData(Name)
+	if not GearScore_IsValidServerLookupName(Name) then return; end
+	if GearScore_HasFreshServerRecord(Name) then return; end
+	-- A reply that only waits for the client's item cache is fresh as well.
+	local Record = GS_Data and GS_Data[GetRealmName()] and GS_Data[GetRealmName()].Players and GS_Data[GetRealmName()].Players[Name]
+	local Age = Record and Record.Scanned == "Server" and Record.ServerCachedAt and (GetTime() - Record.ServerCachedAt)
+	if Age and Age >= 0 and Age < GS_ServerCacheTTL then return; end
+	if GS_ServerRequestState then
+		for OtherName, State in pairs(GS_ServerRequestState) do
+			if OtherName ~= Name and OtherName ~= GS_DisplayPlayer and State.Hover and State.Queued and not State.AwaitingAt then
+				GS_ServerRequestState[OtherName] = nil
+			end
+		end
+	end
+	local IsNew = not (GS_ServerRequestState and GS_ServerRequestState[Name])
+	GearScore_RequestServerItemData(Name)
+	if IsNew and GS_ServerRequestState and GS_ServerRequestState[Name] then GS_ServerRequestState[Name].Hover = 1; end
+end
+
+-- Redraw the player tooltip once that player's fresh record is in.
+function GearScore_RefreshUnitTooltip(Name)
+	if not Name or not GameTooltip:IsVisible() then return; end
+	local TipName, TipUnit = GameTooltip:GetUnit()
+	if TipUnit and TipName and GearScore_NormalizeName(TipName) == Name and UnitExists(TipUnit) then
+		GameTooltip:SetUnit(TipUnit)
+	end
 end
 
 function GearScore_ForceRefreshSelfServerSets()
@@ -694,7 +738,18 @@ function GearScore_GetItemSetDataFromCode(ItemCode)
 	Tooltip:SetHyperlink("item:"..ItemCode)
 	local SetData = GearScore_ParseItemSetFromTooltip(Tooltip)
 	GearScore_TransmogSetDebug("parse item "..ItemCode.." -> "..(SetData and (SetData.Name.." "..table.getn(SetData.Items).." items") or "no set"))
-	if SetData or Tooltip:NumLines() > 0 then
+	-- A set header whose rows are still empty means the client is still asking
+	-- the server for the member names: that is "not yet", not "no set". Caching
+	-- it as no set hid the set from this item's tooltip for five minutes.
+	local HasSetHeader = nil
+	if not SetData then
+		for i = 1, Tooltip:NumLines() do
+			local Left = GearScore_GetTooltipFrame(Tooltip:GetName().."TextLeft"..i)
+			local Text = Left and GearScore_CleanTooltipText(Left:GetText())
+			if Text and string.match(Text, "%(%d+/%d+%)$") then HasSetHeader = 1; break; end
+		end
+	end
+	if SetData or (Tooltip:NumLines() > 0 and not HasSetHeader) then
 		GS_TransmogSetCache[ItemCode] = { Time = GetTime(), Data = SetData or false }
 	end
 	return SetData
@@ -975,6 +1030,7 @@ function GearScore_PatchVisibleSetTooltip(Tooltip, SetData, Equipped, EquippedNo
 					VisibleSetRowIndex = VisibleSetRowIndex + 1
 					local NormText = GearScore_NormalizeSetItemName(Text)
 					local ServerRow = GearScore_FindServerSetRow(ServerSet, Text)
+					local ServerRowByName = ServerRow and ServerRow.SetId
 					if not ServerRow and ServerSet and ServerSet.Members then
 						if ServerSet.Members.OrderedSlots then
 							ServerRow = ServerSet.Members.OrderedSlots[VisibleSetRowIndex]
@@ -1021,6 +1077,11 @@ function GearScore_PatchVisibleSetTooltip(Tooltip, SetData, Equipped, EquippedNo
 								Left:SetTextColor(EquippedColor.Red, EquippedColor.Green, EquippedColor.Blue)
 							end
 							Highlighted = Highlighted + 1
+						elseif ServerRowByName then
+							-- A tooltip built from an item link highlights the rows by what
+							-- the viewer wears. With the server's row map known, a row the
+							-- inspected player does not wear must not stay lit.
+							Left:SetTextColor(0.5, 0.5, 0.5)
 						end
 						Patched = 1
 					end
@@ -1254,6 +1315,13 @@ end
 
 function GearScore_AddRealSetBlock(Tooltip, SetData, Equipped, EquippedCount)
 	if not Tooltip or not SetData or not Equipped then return; end
+	-- The own-item tooltip is patched in place (not rebuilt), and both the
+	-- SetInventoryItem hook and the paper doll button hook get to patch it.
+	for i = 1, Tooltip:NumLines() do
+		local Left = GearScore_GetTooltipFrame(Tooltip:GetName().."TextLeft"..i)
+		local Text = Left and Left:GetText()
+		if Text and string.find(Text, "^Реальний комплект: ") then return; end
+	end
 
 	Tooltip:AddLine(" ")
 	Tooltip:AddLine("Реальний комплект: "..SetData.Name.." ("..EquippedCount.."/"..SetData.Total..")", 1, 0.82, 0)
@@ -1534,7 +1602,14 @@ function GearScore_FixTransmogSetTooltip(Tooltip, UnitToken, Slot)
 	local VisibleItemName, VisibleItemLink = Tooltip:GetItem()
 	local VisibleItemCode, VisibleItemId = GearScore_GetItemCode(VisibleItemLink)
 	local RealItemId = GearScore_ItemCodeEntry(RealItemCode)
-	if RealItemId then
+	if RealItemId and UnitIsUnit(UnitToken, "player") and tostring(VisibleItemId) == tostring(RealItemId) then
+		-- The player's own tooltip is built from the item object itself, so it is
+		-- already the real item - and it alone carries what an item link cannot:
+		-- the temporary enchant (rogue poisons, oils, stones), durability, the
+		-- remaining duration. Rebuilding it from the link erased all of that.
+		-- Only its set block is corrected below, in place.
+		GearScore_TransmogSetDebug("keep native own tooltip, slot "..tostring(Slot))
+	elseif RealItemId then
 		-- The transmog core can keep the real GetItem() ID while injecting the
 		-- appearance item's set block. Comparing IDs is therefore not sufficient:
 		-- always rebuild an equipment tooltip from the real equipped item code.
@@ -1564,8 +1639,14 @@ function GearScore_QueueServerRecordRetry(Name, Target, EquipCodes, ScanSource, 
 	if not GS_ServerRetryQueue then GS_ServerRetryQueue = {}; end
 
 	local Retries = 1
-	if GS_ServerRetryQueue[Name] then Retries = (GS_ServerRetryQueue[Name].Retries or 0) + 1; end
-	GS_ServerRetryQueue[Name] = { ["Name"] = Name, ["Target"] = Target, ["EquipCodes"] = EquipCodes, ["ScanSource"] = ScanSource, ["ServerStats"] = ServerStats, ["ServerMeta"] = ServerMeta, ["Retries"] = Retries }
+	local Cycles = nil
+	if GS_ServerRetryQueue[Name] then
+		Retries = (GS_ServerRetryQueue[Name].Retries or 0) + 1
+		-- Each forced re-request brings a new reply that queues here again:
+		-- keep the count of rounds, or the give-up limit is never reached.
+		Cycles = GS_ServerRetryQueue[Name].Cycles
+	end
+	GS_ServerRetryQueue[Name] = { ["Name"] = Name, ["Target"] = Target, ["EquipCodes"] = EquipCodes, ["ScanSource"] = ScanSource, ["ServerStats"] = ServerStats, ["ServerMeta"] = ServerMeta, ["Retries"] = Retries, ["Cycles"] = Cycles }
 
 	if not GS_ServerRetryFrame then
 		GS_ServerRetryFrame = CreateFrame("Frame", "GS_ServerRetryFrame")
@@ -1580,13 +1661,23 @@ function GearScore_QueueServerRecordRetry(Name, Target, EquipCodes, ScanSource, 
 				if RetryData.Retries >= 4 then
 					-- Two seconds elapsed and the client still lacks one or more item
 					-- records. Keep the UI pending and request a fresh authoritative
-					-- reply instead of committing a partial equipment set.
-					GearScore_RequestServerItemData(RetryName, 1)
-					RetryData.Retries = 1
+					-- reply instead of committing a partial equipment set - but not
+					-- forever: an item the client never gets kept a request going out
+					-- every two seconds, now for every player hovered.
+					RetryData.Cycles = (RetryData.Cycles or 0) + 1
+					if RetryData.Cycles > 5 then
+						GearScore_TransmogSetDebug("give up waiting for item data of "..tostring(RetryName))
+						GS_ServerRetryQueue[RetryName] = nil
+					else
+						GearScore_RequestServerItemData(RetryName, 1)
+						RetryData.Retries = 1
+					end
 				end
 
 				if GearScore_BuildRecordFromItemCodes(RetryData.Name, RetryData.Target, RetryData.EquipCodes, RetryData.ScanSource, true, RetryData.ServerStats, RetryData.ServerMeta) then
 					if ( GS_DisplayPlayer == RetryName ) and ( GS_DisplayFrame:IsVisible() ) then GearScore_DisplayUnit(RetryName, 1); end
+					GearScore_RefreshUnitTooltip(RetryName)
+					GearScore_ScheduleDatabaseRefresh()
 					GS_ServerRetryQueue[RetryName] = nil
 				else
 					local CurrentRetry = GS_ServerRetryQueue[RetryName]
@@ -2336,7 +2427,7 @@ function GearScore_HandleServerItemReply(Message, Sender)
 		GearScore_TransmogSetDebug("server member sets none")
 	end
 	GearScore_SeedServerRecord(Name, Equip, ServerStats, ServerMeta, ServerSets, ServerSockets)
-	GearScore_BuildRecordFromItemCodes(Name, GearScore_GetUnitTokenByName(Name), Equip, "Server", nil, ServerStats, ServerMeta)
+	local Built = GearScore_BuildRecordFromItemCodes(Name, GearScore_GetUnitTokenByName(Name), Equip, "Server", nil, ServerStats, ServerMeta)
 	if ServerSets and GS_Data and GS_Data[GetRealmName()] and GS_Data[GetRealmName()].Players and GS_Data[GetRealmName()].Players[Name] then
 		GS_Data[GetRealmName()].Players[Name].Sets = ServerSets
 	end
@@ -2345,6 +2436,9 @@ function GearScore_HandleServerItemReply(Message, Sender)
 	end
 	if GS_DisplayPlayer and strlower(GS_DisplayPlayer) == strlower(Name) then GS_DisplayPlayer = Name; end
 	if ( GS_DisplayPlayer == Name ) and ( GS_DisplayFrame:IsVisible() ) then GearScore_DisplayUnit(Name, 1); end
+	-- Not built yet (items still loading): the retry queue redraws it once built.
+	if Built then GearScore_RefreshUnitTooltip(Name); end
+	GearScore_ScheduleDatabaseRefresh()
 end
 
 function GearScore_UpdateSearchBox(Box)
@@ -2840,9 +2934,13 @@ end
 
 ----------------------------- Hook Set Unit -----------------------------------
 function GearScore_HookSetUnit(arg1, arg2)
-    GS_GearScore = nil; local Name = GameTooltip:GetUnit(); GearScore_GetGroupScores(); local PreviousRecord = {}; 
+    GS_GearScore = nil; local Name, TipUnit = GameTooltip:GetUnit(); GearScore_GetGroupScores(); local PreviousRecord = {};
     local Age = "*";
+    if not Name then return; end
     Name = GearScore_NormalizeName(Name)
+    if TipUnit and UnitIsPlayer(TipUnit) and not GS_PlayerIsInCombat and Name ~= UnitName("player") then
+        GearScore_RequestHoverServerItemData(Name)
+    end
     local Realm = ""; if UnitName("mouseover") == Name then _, Realm = UnitName("mouseover"); if not Realm then Realm = GetRealmName(); end; end
 	if ( UnitName("mouseover") == Name ) and UnitIsPlayer("mouseover") and not ( GS_PlayerIsInCombat ) then 
 		Age = "";
@@ -2865,7 +2963,7 @@ function GearScore_HookSetUnit(arg1, arg2)
 				GameTooltip:AddLine(NoWDate, DateRed, DateGreen, DateBlue); 
 			end
 		end
-		if ( GS_Settings["Compare"] == 1 ) then
+		if ( GS_Settings["Compare"] == 1 ) and GS_Data[GetRealmName()].Players[UnitName("player")] then
 			local MyGearScore = GS_Data[GetRealmName()].Players[UnitName("player")].GearScore
 			local TheirGearScore = GS_Data[GetRealmName()].Players[Name].GearScore
 			if ( MyGearScore  > TheirGearScore  ) then GameTooltip:AddDoubleLine("YourScore: "..MyGearScore  , "(+"..(MyGearScore - TheirGearScore  )..")", 0,1,0, 0,1,0); end
@@ -3623,15 +3721,33 @@ function GearScore_DisplayDatabase(Group, SortType, Auto, GSX_StartPage)
 		if ( GS_SortDirection[SortType] ) then GS_SortDirection[SortType] = GS_SortDirection[SortType] * -1; else GS_SortDirection[SortType] = 1; end
 	end
 	if not GS_SortDirection[SortType] then GS_SortDirection[SortType] = 1; end
-	if ( SortType == "Name" ) then GS_HighlightedColNum = 3; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return a.Name < b.Name end); else table.sort(GSX_DataBase, function(a, b) return a.Name > b.Name end); end; end
-	if ( SortType == "GearScore" ) then GS_HighlightedColNum = 2; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return a.GearScore > b.GearScore end); else table.sort(GSX_DataBase, function(a, b) return a.GearScore < b.GearScore end); end; end
-	if ( SortType == "iLevel" ) then GS_HighlightedColNum = 4; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return a.Average > b.Average end); else table.sort(GSX_DataBase, function(a, b) return a.Average < b.Average end); end; end
-	if ( SortType == "Level" ) then GS_HighlightedColNum = 5; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return tonumber(a.Level) > tonumber(b.Level) end); else table.sort(GSX_DataBase, function(a, b) return tonumber(a.Level) < tonumber(b.Level) end); end; end
-	if ( SortType == "Guild" ) then GS_HighlightedColNum = 8; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return GearScore_GetSortableGuild(a) < GearScore_GetSortableGuild(b) end); else table.sort(GSX_DataBase, function(a, b) return GearScore_GetSortableGuild(a) > GearScore_GetSortableGuild(b) end); end; end
-	if ( SortType == "Class" ) then GS_HighlightedColNum = 7; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return GearScore_GetSortableClass(a) < GearScore_GetSortableClass(b) end); else table.sort(GSX_DataBase, function(a, b) return GearScore_GetSortableClass(a) > GearScore_GetSortableClass(b) end); end; end
-	if ( SortType == "Date" ) then GS_HighlightedColNum = 9; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return a.Date > b.Date end); else table.sort(GSX_DataBase, function(a, b) return a.Date < b.Date end); end; end
-	if ( SortType == "Race" ) then GS_HighlightedColNum = 6; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return GearScore_GetSortableRace(a) < GearScore_GetSortableRace(b) end); else table.sort(GSX_DataBase, function(a, b) return GearScore_GetSortableRace(a) > GearScore_GetSortableRace(b) end); end; end
-	if ( SortType == "Scanned" ) then GS_HighlightedColNum = 10; if ( GS_SortDirection[SortType] == 1 ) then table.sort(GSX_DataBase, function(a, b) return a.Scanned < b.Scanned end); else table.sort(GSX_DataBase, function(a, b) return a.Scanned > b.Scanned end); end; end
+	-- Saved records come from several addon versions and guild broadcasts:
+	-- any field can be missing. A nil compare used to abort the redraw midway.
+	local function SortNumber(Value) return tonumber(Value) or 0; end
+	local function SortText(Value) return strlower(tostring(Value or "")); end
+	local SortKeys = {
+		Name = { 3, function(Record) return SortText(Record.Name); end, 1 },
+		GearScore = { 2, function(Record) return SortNumber(Record.GearScore); end, -1 },
+		iLevel = { 4, function(Record) return SortNumber(Record.Average); end, -1 },
+		Level = { 5, function(Record) return SortNumber(Record.Level); end, -1 },
+		Race = { 6, function(Record) return GearScore_GetSortableRace(Record); end, 1 },
+		Class = { 7, function(Record) return SortText(GearScore_GetRecordDisplayClass(Record) ~= "" and GearScore_GetRecordDisplayClass(Record) or Record.ClassName); end, 1 },
+		Guild = { 8, function(Record) return GearScore_GetSortableGuild(Record); end, 1 },
+		Date = { 9, function(Record) return SortNumber(Record.Date); end, -1 },
+		Scanned = { 10, function(Record) return SortText(Record.Scanned); end, 1 },
+	}
+	local SortKey = SortKeys[SortType] or SortKeys["GearScore"]
+	GS_HighlightedColNum = SortKey[1]
+	local Ascending = (SortKey[3] * GS_SortDirection[SortType]) == 1
+	local KeyOf = SortKey[2]
+	table.sort(GSX_DataBase, function(Left, Right)
+		local LeftKey, RightKey = KeyOf(Left), KeyOf(Right)
+		if LeftKey ~= RightKey then
+			if Ascending then return LeftKey < RightKey; end
+			return LeftKey > RightKey
+		end
+		return SortText(Left.Name) < SortText(Right.Name)
+	end)
 	if #(GSX_DataBase) == 0 then
 		GS_StartPage = 0
 	elseif GS_StartPage >= #(GSX_DataBase) then
@@ -3639,28 +3755,34 @@ function GearScore_DisplayDatabase(Group, SortType, Auto, GSX_StartPage)
 	end
 	local Recount = GS_StartPage
 	for i,v in ipairs(GSX_DataBase) do
-	if ( i > GS_StartPage ) then
-		local Red, Green, Blue = GearScore_GetQuality(v.GearScore) 
-		local DisplayRace = GearScore_GetRecordDisplayRace(v)
-		local DisplayClass = GearScore_GetRecordDisplayClass(v)
-		local DisplayGuild = GearScore_GetRecordGuild(v)
-		local ClassRed, ClassGreen, ClassBlue = GearScore_GetRecordClassColors(v)
-	
-    	--if ( Red ) and ( Green ) and ( Blue ) then
-    		Recount = Recount + 1
-    		if ( v.Faction == "H" ) then FactionColor = "|cff"..string.format("%02x%02x%02x", 1 * 255, 0 * 255, 0 * 255); else  FactionColor = "|cff"..string.format("%02x%02x%02x", 0 , 162, 255); end   
-  			ColorString1 = "|cff"..string.format("%02x%02x%02x", ClassRed * 255, ClassGreen * 255, ClassBlue * 255)
-  			local NowDate, NoWRed, NowGreen, NowBlue = GearScore_GetDate(v.Date) 
---  			print(NowDate, NoWRed, NowGreen, NowBlue)
-			ColorStringDate = "|cff"..string.format("%02x%02x%02x", NoWRed * 255, NowGreen * 255, NowBlue * 255) 
---			ColorStringDate..NowDate
-			local Red, Green, Blue = GearScore_GetQuality(v.GearScore) 
-			ColorString2 = "|cff"..string.format("%02x%02x%02x", Red * 255, Blue * 255, Green * 255)
-    	   	tooltip:AddLine(Recount, ColorString2..(v.GearScore or 0), ColorString1..(v.Name or ""), (v.Average or 0), ColorString1..(v.Level or ""), ColorString1..DisplayRace, ColorString1..DisplayClass, FactionColor..(DisplayGuild ~= "" and ("<"..DisplayGuild..">") or ""), ColorStringDate..NowDate, (v.Scanned or ""))
-    	   	if ( i >= ( GS_StartPage + 25 ) ) then break; end
-       	--else
-		  -- print(v.Name, "doesn't have a GearScore!") 
-	end
+		if ( i > GS_StartPage ) then
+			Recount = Recount + 1
+			local DisplayRace = GearScore_GetRecordDisplayRace(v)
+			local DisplayClass = GearScore_GetRecordDisplayClass(v)
+			if DisplayClass == "" and v.ClassName then DisplayClass = v.ClassName; end
+			local DisplayGuild = GearScore_GetRecordGuild(v)
+			local ClassRed, ClassGreen, ClassBlue = GearScore_GetRecordClassColors(v)
+			if v.Pending and v.ClassFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[v.ClassFile] then
+				local Color = RAID_CLASS_COLORS[v.ClassFile]
+				ClassRed, ClassGreen, ClassBlue = Color.r, Color.g, Color.b
+			end
+			if ( v.Faction == "H" ) then FactionColor = "|cffff0000"; elseif ( v.Faction == "A" ) then FactionColor = "|cff00a2ff"; else FactionColor = ""; end
+			ColorString1 = "|cff"..string.format("%02x%02x%02x", ClassRed * 255, ClassGreen * 255, ClassBlue * 255)
+			local ScoreText, DateText, AverageText, ScannedText
+			if v.Pending then
+				-- A roster member with no record yet: the server reply fills it in.
+				ScoreText = "|cff808080..."; DateText = ""; AverageText = ""; ScannedText = "|cff808080запит"
+			else
+				local Red, Green, Blue = GearScore_GetQuality(v.GearScore or 0)
+				ScoreText = "|cff"..string.format("%02x%02x%02x", (Red or 1) * 255, (Blue or 1) * 255, (Green or 1) * 255)..(v.GearScore or 0)
+				local NowDate, NowRed, NowGreen, NowBlue = GearScore_GetDate(v.Date)
+				DateText = NowDate and ("|cff"..string.format("%02x%02x%02x", (NowRed or 1) * 255, (NowGreen or 1) * 255, (NowBlue or 1) * 255)..NowDate) or ""
+				AverageText = v.Average or 0
+				ScannedText = v.Scanned or ""
+			end
+			tooltip:AddLine(Recount, ScoreText, ColorString1..(v.Name or ""), AverageText, ColorString1..(v.Level or ""), ColorString1..DisplayRace, ColorString1..DisplayClass, FactionColor..(DisplayGuild ~= "" and ("<"..DisplayGuild..">") or ""), DateText, ScannedText)
+			if ( i >= ( GS_StartPage + 25 ) ) then break; end
+		end
 	end
 	local SubRecount = ((Recount - (floor(Recount/25) * 25) ))
 	if SubRecount == 0 then SubRecount = 25; end
@@ -3697,39 +3819,59 @@ function GearScore_HideDatabase(erase)
  end
  
  function GearScore_BuildDatabase(Group, Auto)
-	--print("Compiling Database")
 	local count = 0
 	local GSL_DataBase = {}
 	local RealmData = GS_Data and GS_Data[GetRealmName()]
 	local Players = RealmData and RealmData.Players or {}
 	local RecordsByRosterKey = {}
-	local AddedRecords = {}
+	local AddedKeys = {}
+	local ToRequest = {}
 
 	for StoredName, Record in pairs(Players) do
 		local RosterKey = GearScore_NormalizeRosterKey(Record.Name or StoredName)
 		if RosterKey and not RecordsByRosterKey[RosterKey] then RecordsByRosterKey[RosterKey] = Record; end
 	end
 
-	local function AddRosterRecord(Name, GuildName)
+	-- Party, guild and friends list the roster itself. They used to list only the
+	-- members who happened to have a saved record, with whatever score it held:
+	-- a member without one now gets a pending row, and every member whose record
+	-- is missing or old is asked from the server (the view redraws on replies).
+	local function AddRosterRecord(Name, Info)
+		Name = GearScore_NormalizeRosterName(Name)
 		local RosterKey = GearScore_NormalizeRosterKey(Name)
-		local Record = (Name and Players[Name]) or (RosterKey and RecordsByRosterKey[RosterKey])
-		if not Record or AddedRecords[Record] then return; end
-		if GuildName then Record.Guild = GuildName; end
-		AddedRecords[Record] = 1
+		if not RosterKey or AddedKeys[RosterKey] or Name == UNKNOWNOBJECT then return; end
+		AddedKeys[RosterKey] = 1
+		Info = Info or {}
+		local Record = Players[Name] or RecordsByRosterKey[RosterKey]
+		if Record then
+			if Info.Guild then Record.Guild = Info.Guild; end
+		else
+			Record = { Name = Name, GearScore = 0, Average = 0, Level = Info.Level or "", Guild = Info.Guild or "*", Date = 0, Scanned = "", Pending = 1, ClassName = Info.ClassName, ClassFile = Info.ClassFile }
+		end
 		count = count + 1
 		GSL_DataBase[count] = Record
+		if Name ~= UnitName("player") then tinsert(ToRequest, { Name = Record.Name or Name, Online = Info.Online ~= false }); end
 	end
 
 	if ( Group == "Party" ) then
-		local GroupType = UnitName("raid1") and "raid" or "party"
-		local PartySize = GroupType == "raid" and 40 or 4
-		for i = 1, PartySize do AddRosterRecord(UnitName(GroupType..i)); end
-		if GroupType == "party" then AddRosterRecord(UnitName("player")); end
+		if GetNumRaidMembers() > 0 then
+			for i = 1, GetNumRaidMembers() do
+				local Name, _, _, Level, ClassName, ClassFile, _, Online = GetRaidRosterInfo(i)
+				AddRosterRecord(Name, { Level = Level, ClassName = ClassName, ClassFile = ClassFile, Online = Online and true or false })
+			end
+		else
+			AddRosterRecord(UnitName("player"))
+			for i = 1, GetNumPartyMembers() do
+				local Unit = "party"..i
+				local ClassName, ClassFile = UnitClass(Unit)
+				AddRosterRecord(UnitName(Unit), { Level = UnitLevel(Unit), ClassName = ClassName, ClassFile = ClassFile, Online = UnitIsConnected(Unit) and true or false })
+			end
+		end
 	end
 	if ( Group == "All" ) then count = 0;
 		for i,v in pairs(Players) do
             if ( GS_Settings["AutoPrune"] == 1 ) then
-				if ( GearScore_GetDate(v.Date) > (GS_Settings["DatabaseAgeSlider"] or 30 ) ) then
+				if ( GearScore_GetDate(v.Date) or 0 ) > (GS_Settings["DatabaseAgeSlider"] or 30 ) then
 				    GS_Data[GetRealmName()].Players[i] = nil
 				else
                     count = count+1; GSL_DataBase[count] = v;
@@ -3744,9 +3886,11 @@ function GearScore_HideDatabase(erase)
 		local PlayerGuild = GetGuildInfo("player")
 		if PlayerGuild then
 			if not GS_GuildRosterReadyAt or (GetTime() - GS_GuildRosterReadyAt) > 5 then GuildRoster(); end
-			for i = 1, GetNumGuildMembers(1) do
-				-- The live roster is authoritative; cached guild fields can be stale.
-				AddRosterRecord(GetGuildRosterInfo(i), PlayerGuild)
+			-- The live roster is authoritative; cached guild fields can be stale.
+			-- Offline members are listed only while the guild window shows them.
+			for i = 1, GetNumGuildMembers(true) do
+				local Name, _, _, Level, ClassName, _, _, _, Online, _, ClassFile = GetGuildRosterInfo(i)
+				if Name then AddRosterRecord(Name, { Guild = PlayerGuild, Level = Level, ClassName = ClassName, ClassFile = ClassFile, Online = Online and true or false }); end
 			end
 		end
 	end
@@ -3763,14 +3907,65 @@ function GearScore_HideDatabase(erase)
 		end
 	end
 	if ( Group == "Friends" ) then
-		count = 0
-		for i = 1, GetNumFriends(1) do AddRosterRecord(GetFriendInfo(i)); end
+		for i = 1, GetNumFriends() do
+			local Name, Level, ClassName, _, Connected = GetFriendInfo(i)
+			AddRosterRecord(Name, { Level = Level, ClassName = ClassName, Online = Connected and true or false })
+		end
 	end
-	
+
 	if Group == "All" then GSDatabaseInfoString:SetText("База: "..count.." записів. (прибл. "..floor(0.8372131704586988304093567251462 * count).." КБ)"); GS_Settings["DatabaseSize"] = count;
 	else GSDatabaseInfoString:SetText("У цій вкладці: "..count.." записів.")
 	end
+	GearScore_RequestRosterServerData(ToRequest)
 	return GSL_DataBase
+end
+
+-- A roster record older than this is asked from the server again when its tab opens.
+GS_RosterRecordMaxAge = 600
+
+function GearScore_RequestRosterServerData(List)
+	if not List or not List[1] then return; end
+	local Players = GS_Data and GS_Data[GetRealmName()] and GS_Data[GetRealmName()].Players or {}
+	local Now = GetTime()
+	local Wanted = {}
+	for _, Entry in ipairs(List) do
+		local Record = Players[Entry.Name]
+		local Age = Record and Record.Scanned == "Server" and Record.ServerCachedAt and (Now - Record.ServerCachedAt)
+		if (not Age or Age < 0 or Age > GS_RosterRecordMaxAge) and not GearScore_IsServerRequestPending(Entry.Name) then
+			tinsert(Wanted, Entry)
+		end
+	end
+	-- The bridge answers one request per two seconds: online members first, and
+	-- no more than 40 at a time (a big guild would otherwise queue for minutes).
+	table.sort(Wanted, function(Left, Right)
+		if Left.Online ~= Right.Online then return Left.Online; end
+		return Left.Name < Right.Name
+	end)
+	for i = 1, math.min(table.getn(Wanted), 40) do
+		GearScore_RequestServerItemData(Wanted[i].Name)
+	end
+end
+
+-- Redraw an open party/guild/friends tab after server replies, at most every 1.5 s.
+function GearScore_ScheduleDatabaseRefresh()
+	if not GS_DatabaseFrame or not GS_DatabaseFrame:IsVisible() then return; end
+	if GS_DisplayedGroup ~= "Party" and GS_DisplayedGroup ~= "Guild" and GS_DisplayedGroup ~= "Friends" then return; end
+	if not GS_DatabaseRefreshFrame then
+		GS_DatabaseRefreshFrame = CreateFrame("Frame", "GS_DatabaseRefreshFrame")
+		GS_DatabaseRefreshFrame:Hide()
+		GS_DatabaseRefreshFrame:SetScript("OnUpdate", function(self, elapsed)
+			self.Wait = (self.Wait or 0) - elapsed
+			if self.Wait > 0 then return; end
+			self:Hide()
+			if GS_DatabaseFrame:IsVisible() and (GS_DisplayedGroup == "Party" or GS_DisplayedGroup == "Guild" or GS_DisplayedGroup == "Friends") then
+				GearScore_DisplayDatabase(GS_DisplayedGroup, GS_SortedType or "GearScore", 1, GS_StartPage or 0)
+			end
+		end)
+	end
+	if not GS_DatabaseRefreshFrame:IsShown() then
+		GS_DatabaseRefreshFrame.Wait = 1.5
+		GS_DatabaseRefreshFrame:Show()
+	end
 end
 
  function GearScore_ShowReport()
@@ -3838,14 +4033,14 @@ function GearScore_DatabaseOnClick(Event, Cell, Misc, Button)
 	if ( Cell["_line"] == 1 ) and ( Cell["_column"] == 8 ) then GearScore_DisplayDatabase(GS_DisplayedGroup, "Guild", nil, GS_StartPage); return; end
 	if ( Cell["_line"] == 1 ) and ( Cell["_column"] == 9 ) then GearScore_DisplayDatabase(GS_DisplayedGroup, "Date", nil, GS_StartPage); return; end	
 	if ( Cell["_line"] == 1 ) and ( Cell["_column"] == 10 ) then GearScore_DisplayDatabase(GS_DisplayedGroup, "Scanned", nil, GS_StartPage); return; end
-	--print("pie", Cell["_line"], Cell["_column"]) 
-	local LineCount = GS_DatabaseFrame.tooltip:GetLineCount(); if not ( LineCount ) then LineCount = 0; end
-	--print(LineCount)
-	if ( Cell["_line"] > 2 ) and ( Cell["_column"] == 3 ) and ( GSX_DataBase[Cell["_line"]-2] ) and ( Cell["_line"] ~= 28 ) then --GearScore_Send(GSX_DataBase[Cell["_line"]-2+GS_StartPage].Name, "ALL"); 
-	GearScore_OpenProfile(GSX_DataBase[Cell["_line"]-2+GS_StartPage].Name); return; end
-	if ( Cell["_line"] > 2 ) and ( Cell["_column"] == 6 ) and ( GSX_DataBase[Cell["_line"]-2] ) then GS_SearchXBox:SetText(GearScore_GetRecordDisplayRace(GSX_DataBase[Cell["_line"]-2+GS_StartPage])); GearScore_HideDatabase(); GearScore_DisplayDatabase("Search"); return; end
-	if ( Cell["_line"] > 2 ) and ( Cell["_column"] == 7 ) and ( GSX_DataBase[Cell["_line"]-2] ) then GS_SearchXBox:SetText(GearScore_GetRecordDisplayClass(GSX_DataBase[Cell["_line"]-2+GS_StartPage])); GearScore_HideDatabase(); GearScore_DisplayDatabase("Search"); return; end
-	if ( Cell["_line"] > 2 ) and ( Cell["_column"] == 8 ) and ( GSX_DataBase[Cell["_line"]-2] ) then GS_SearchXBox:SetText(GearScore_GetRecordGuild(GSX_DataBase[Cell["_line"]-2+GS_StartPage])); GearScore_HideDatabase(); GearScore_DisplayDatabase("Search"); return; end
+	-- Rows start at line 3; the page offset applies to the check as well as
+	-- to the use (the check without it opened the wrong player from page 2 on).
+	local Record = Cell["_line"] > 2 and GSX_DataBase and GSX_DataBase[Cell["_line"] - 2 + (GS_StartPage or 0)]
+	if not Record then return; end
+	if ( Cell["_column"] == 3 ) then GearScore_OpenProfile(Record.Name); return; end
+	if ( Cell["_column"] == 6 ) and GearScore_GetRecordDisplayRace(Record) ~= "" then GS_SearchXBox:SetText(GearScore_GetRecordDisplayRace(Record)); GearScore_HideDatabase(); GearScore_DisplayDatabase("Search"); return; end
+	if ( Cell["_column"] == 7 ) and GearScore_GetRecordDisplayClass(Record) ~= "" then GS_SearchXBox:SetText(GearScore_GetRecordDisplayClass(Record)); GearScore_HideDatabase(); GearScore_DisplayDatabase("Search"); return; end
+	if ( Cell["_column"] == 8 ) and GearScore_GetRecordGuild(Record) ~= "" then GS_SearchXBox:SetText(GearScore_GetRecordGuild(Record)); GearScore_HideDatabase(); GearScore_DisplayDatabase("Search"); return; end
 --tooltip:AddHeader('#', 'GearScore', '  Name ', "iLevel", 'Level', '  Race   ', ' Class   ', 'Date'); tooltip:AddSeparator(1, 1, 1, 1)
 end
 
