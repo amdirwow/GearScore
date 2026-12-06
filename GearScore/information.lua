@@ -684,30 +684,41 @@ GS_Quality = {
 
 
 GS_CommandList = {
-	[1] = "---GearScore Options List---",
-   	[2] = "/gs <name> --> Shows you last reported score for player <name>.",
-  	--[3] = "/gspam party, raid, or bg -> Reports scores of players in your group.",
-	--[4] = "/gspam party <name> -> Whispers scores of players in your party to <name>.",
-	[3] = "/gset player -> Toggles display of scores on players.",
-	[4] = "/gset item -> Toggles display of scores for items.",
-	--[7] = "/gset describe -> Toggles score descriptions for player's scores.",
-	[5] = "/gset level -> Toggles iLevel information.",
-	[6] = "/gset communicate -> Toggles Communication.",
-    --[10] = "/gset average --> Shows Average ItemLevel in Tooltip.",
-	[7] = "/gset reset --> Resets GearScore's Options back to Default.",
-	--[12] = "/gset compare --> Toggles Display of Comparison info to Tooltip.",
-	[8] = "/gset detail --> Toggles Display of Detailed Gear Items in Tooltip.",
-	[9] = "/gset ml --> Toggles display of GearScore Masterloot comparison tooltip.",
-	[10] = "/gset compare --> Toggles display of comparative info between you and your target's GearScore.",
-	--[15] = "/gset prune --> Removes old and low level GearScores from your database.",
-	[11] = "/gset purge --> Removes all entries from your database. Use with caution!",
-	[12] = "/gset date --> Adds date & Time info to the tooltip",
-	[13] = "/gset chat --> Adds GearScore information to Chat Frames.",
-	[14] = "/gset transmit <name> --> Transmits your GearScore database to player <name>.",
-	[15] = "/gsban <name> --> Toggles rather or not <name> is allowed to send you GearScore Data.",
-  	[15] = "/gspam <group> -> Reports scores of players in your group. <group> can be 'party', 'raid', or 'group'",
-	[16] = "/gspam <group> <targetchat> -> Whispers scores of players in your <group> to <targetchat> Eample: /gspam party guild",
+	[1] = "--- Команди GearScore ---",
+	[2] = "/gs <ім'я> - профіль гравця <ім'я>.",
+	[3] = "/gset player - ГС гравців у підказках: увімк./вимк.",
+	[4] = "/gset item - ГС речей у підказках: увімк./вимк.",
+	[5] = "/gset level - рівні речей: увімк./вимк.",
+	[6] = "/gset reset - скинути налаштування до типових.",
+	[7] = "/gset detail - перелік речей гравця в підказці.",
+	[8] = "/gset ml - порівняння для розподілу здобичі в підказці речі.",
+	[9] = "/gset compare - порівняння вашого ГС з ГС гравця.",
+	[10] = "/gset purge - видалити всю базу. Обережно!",
+	[11] = "/gset date - дата оновлення в підказці.",
+	[12] = "/gset chat - ГС біля імен у чаті.",
+	[13] = "/gspam <група> - надіслати ГС групи: party, raid або group.",
+	[14] = "/gspam <група> <чат> - надіслати ГС групи в інший чат, напр.: /gspam party guild",
 }
+
+-- Spec names stay English as keys (GS_Settings.ShowSpecScores is saved by
+-- them); only what is shown is translated.
+GS_SpecDisplayNames = {
+	["Elemental"] = "Стихії", ["Enhancement"] = "Посилення", ["Restoration"] = "Відновлення",
+	["Arcane"] = "Таємна магія", ["Fire"] = "Вогонь", ["Frost"] = "Крига",
+	["Combat"] = "Бій", ["Assassination"] = "Вбивство", ["Subtlety"] = "Скритність",
+	["Marksmanship"] = "Стрільба", ["Beast Mastery"] = "Звірі", ["Survival"] = "Виживання",
+	["Balance"] = "Баланс", ["Feral (DPS)"] = "Звір (шкода)", ["Feral (Tank)"] = "Звір (танк)",
+	["Affliction"] = "Страждання", ["Demonology"] = "Демонологія", ["Destruction"] = "Руйнування",
+	["Arms"] = "Зброя", ["Fury"] = "Лють", ["Protection"] = "Захист",
+	["Blood (DPS)"] = "Кров (шкода)", ["Unholy (DPS)"] = "Нечестивість (шкода)", ["Frost (DPS)"] = "Крига (шкода)", ["Tanking"] = "Танк",
+	["Discipline"] = "Послух", ["Holy"] = "Світло", ["Shadow"] = "Темрява", ["Retribution"] = "Відплата",
+}
+function GearScore_SpecDisplayName(Spec)
+	return GS_SpecDisplayNames[Spec] or Spec
+end
+
+GS_ReportGroupNames = { Party = "група", Guild = "гільдія", Friends = "друзі", All = "уся база", GearScore = "GearScore" }
+GS_ReportSortNames = { GearScore = "GearScore", Name = "іменем", iLevel = "рівнем речей", Level = "рівнем", Race = "расою", Class = "класом", Guild = "гільдією", Date = "датою", Scanned = "джерелом" }
 
 GS_ShowSwitch = {[0] = 2,[1] = 3,[2] = 0,[3] = 1}
 GS_ItemSwitch = {[0] = 3,[1] = 2,[2] = 1,[3] = 0}

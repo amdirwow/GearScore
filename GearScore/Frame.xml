@@ -36,11 +36,11 @@
 						GameTooltip:SetOwner(self, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
 						if not UnitName("target") then 
-							GameTooltip:AddLine("This information is NOT ACCURATE unless ", 1,0,0);
-							GameTooltip:AddLine("you target the player while in inspection range.", 1, 0, 0); 
+							GameTooltip:AddLine("Дані НЕТОЧНІ, якщо гравець не в цілі", 1,0,0);
+							GameTooltip:AddLine("і не поруч (на відстані огляду).", 1, 0, 0); 
 							GameTooltip:AddLine(" ")
 						end
-						GameTooltip:AddLine("Affecting Stats");
+						GameTooltip:AddLine("Що впливає");
 						table.sort(GS_WeightsTips[id], function(a, b) return a[2] > b[2] end) 
 						for i,v in pairs(GS_WeightsTips[id]) do
 						red, green, blue = 0,0,0; positive = ""
@@ -75,15 +75,15 @@
 								end
 								if a == 2 then 
 									if GS_SpecialWeightsTips[id][1] == 140 then
-										GameTooltip:AddLine(" "); GameTooltip:AddLine("Possible Defense Modifiers:"); 
+										GameTooltip:AddLine(" "); GameTooltip:AddLine("Можливі джерела захисту:"); 
 									else
-										GameTooltip:AddLine(" "); GameTooltip:AddLine("Possible Hit Modifiers:")
+										GameTooltip:AddLine(" "); GameTooltip:AddLine("Можливі джерела влучання:")
 									end
 								end
 							end
 							GameTooltip:AddLine(" ")
 						end
-						if ( GS_Settings["ShowHelp"] == 1 ) then GameTooltip:AddLine("These values only represent if the player's stats are valuable to this spec. Not if they are in the correct ratio or if a player is missing any stat.", 1, 1, 1, 1, true); end
+						if ( GS_Settings["ShowHelp"] == 1 ) then GameTooltip:AddLine("Показує лише, чи корисні характеристики гравця для цього спеку, а не чи правильне їх співвідношення і чи бракує якоїсь.", 1, 1, 1, 1, true); end
 						
 						GameTooltip:Show()
 
@@ -700,9 +700,9 @@
 					<OnEnter>
 						GameTooltip:SetOwner(GS_ShowPlayerCheck, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show Player Tooltips",1,1,1); 
-						GameTooltip:AddLine("Shows GearScore information in tooltips"); 
-						GameTooltip:AddLine("while mousing over players");
+						GameTooltip:AddLine("ГС гравців",1,1,1); 
+						GameTooltip:AddLine("Показує GearScore у підказці"); 
+						GameTooltip:AddLine("під час наведення на гравця.");
 						GameTooltip:Show()
 					</OnEnter>
 					<OnLeave>
@@ -754,13 +754,13 @@
 					<OnEnter>
 						GameTooltip:SetOwner(GS_Heavy, "ANCHOR_BottomRight")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Heavy Masterlooting Restrictions", 1, 1, 1)
-						GameTooltip:AddLine("Restricts Masterlooting information to")
-						GameTooltip:AddLine("only list classes intended to wear that")
-						GameTooltip:AddLine("particular armor class. Example: A") 
-						GameTooltip:AddLine("warrior will be listed ONLY for plate")
-						GameTooltip:AddLine("gear, even though the warrior could") 
-						GameTooltip:AddLine("wear cloth, leather, or mail.")
+						GameTooltip:AddLine("Суворі обмеження розподілу", 1, 1, 1)
+						GameTooltip:AddLine("Для розподілу здобичі показує лише")
+						GameTooltip:AddLine("класи, для яких цей тип броні")
+						GameTooltip:AddLine("основний. Наприклад, воїн буде") 
+						GameTooltip:AddLine("лише для латів, хоч може носити")
+						GameTooltip:AddLine("і тканину, і шкіру, і кольчугу.") 
+						
 						GameTooltip:Show()
 					</OnEnter>
 					<OnLeave>
@@ -783,13 +783,13 @@
 					<OnEnter>
 						GameTooltip:SetOwner(GS_None, "ANCHOR_BottomRight")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("No Masterlooting Restrictions",1,1,1); 
-						GameTooltip:AddLine("Removes Masterlooting restrictions.") 
-						GameTooltip:AddLine("For each armorclass every class that") 
-						GameTooltip:AddLine("can equip that item will be listed.")
-						GameTooltip:AddLine("For Example: A paladin WILL be listed")
-						GameTooltip:AddLine("for cloth, leather, and mail in addition")
-						GameTooltip:AddLine("to plate armor.")
+						GameTooltip:AddLine("Без обмежень розподілу",1,1,1); 
+						GameTooltip:AddLine("Для кожного типу броні показує") 
+						GameTooltip:AddLine("всі класи, що можуть її носити.") 
+						GameTooltip:AddLine("Наприклад, паладин буде і для")
+						GameTooltip:AddLine("тканини, шкіри й кольчуги,")
+						GameTooltip:AddLine("а не лише для латів.")
+						
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>
@@ -813,15 +813,15 @@
 					<OnEnter>
 						GameTooltip:SetOwner(GS_Light, "ANCHOR_BottomRight")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Light Masterlooting Restrictions",1,1,1)
-						GameTooltip:AddLine("Removes Masterlooting restrictions for")
-						GameTooltip:AddLine("particular classes. Changes are: a")
-						GameTooltip:AddLine("Hunter will be listed for both leather")
-						GameTooltip:AddLine("and mail gear; a Druid will be listed")
-						GameTooltip:AddLine("for both leather and cloth; a Shaman") 
-						GameTooltip:AddLine("will be listed for mail, leather and")
-						GameTooltip:AddLine("cloth; and a Paladin will be listed for")
-						GameTooltip:AddLine("plate, mail, leather, and cloth.")
+						GameTooltip:AddLine("М'які обмеження розподілу",1,1,1)
+						GameTooltip:AddLine("Знімає обмеження для деяких")
+						GameTooltip:AddLine("класів: мисливець - шкіра й")
+						GameTooltip:AddLine("кольчуга; друїд - шкіра й тканина;")
+						GameTooltip:AddLine("шаман - кольчуга, шкіра й тканина;")
+						GameTooltip:AddLine("паладин - лати, кольчуга, шкіра") 
+						GameTooltip:AddLine("й тканина.")
+						
+						
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>
@@ -839,9 +839,9 @@
 					<OnEnter>
 						GameTooltip:SetOwner(GS_ShowItemCheck, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show Item Tooltips",1,1,1)
-						GameTooltip:AddLine("Shows GearScore information in tooltips"); 
-						GameTooltip:AddLine("while mousing over items.");
+						GameTooltip:AddLine("ГС речей",1,1,1)
+						GameTooltip:AddLine("Показує GearScore у підказці"); 
+						GameTooltip:AddLine("під час наведення на річ.");
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>
@@ -858,9 +858,9 @@
 					<OnEnter>
 						GameTooltip:SetOwner(GS_DetailCheck, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show Item Levels",1,1,1)
-						GameTooltip:AddLine("Adds iLevel information to tooltips")
-						GameTooltip:AddLine("for both players and items.")
+						GameTooltip:AddLine("Рівні речей",1,1,1)
+						GameTooltip:AddLine("Додає рівень речей у підказки")
+						GameTooltip:AddLine("гравців і речей.")
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>
@@ -882,9 +882,9 @@
 					<OnEnter>
 						GameTooltip:SetOwner(self, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show "..self:GetText().." SpecScores",1,1,1)
-						GameTooltip:AddLine("Shows "..self:GetText().." SpecScores")
-						GameTooltip:AddLine("in item tooltips.")
+						GameTooltip:AddLine("Оцінка спеку: "..self:GetText(),1,1,1)
+						GameTooltip:AddLine("Показує в підказках речей, наскільки")
+						GameTooltip:AddLine("річ підходить цьому спеку.")
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>GameTooltip:Hide()</OnLeave>					
@@ -897,9 +897,9 @@
 					<OnEnter>
 						GameTooltip:SetOwner(self, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show "..self:GetText().." SpecScores",1,1,1)
-						GameTooltip:AddLine("Shows "..self:GetText().." SpecScores")
-						GameTooltip:AddLine("in item tooltips.")
+						GameTooltip:AddLine("Оцінка спеку: "..self:GetText(),1,1,1)
+						GameTooltip:AddLine("Показує в підказках речей, наскільки")
+						GameTooltip:AddLine("річ підходить цьому спеку.")
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>GameTooltip:Hide()</OnLeave>					
@@ -912,9 +912,9 @@
 					<OnEnter>
 						GameTooltip:SetOwner(self, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show "..self:GetText().." SpecScores",1,1,1)
-						GameTooltip:AddLine("Shows "..self:GetText().." SpecScores")
-						GameTooltip:AddLine("in item tooltips.")
+						GameTooltip:AddLine("Оцінка спеку: "..self:GetText(),1,1,1)
+						GameTooltip:AddLine("Показує в підказках речей, наскільки")
+						GameTooltip:AddLine("річ підходить цьому спеку.")
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>GameTooltip:Hide()</OnLeave>					
@@ -927,9 +927,9 @@
 					<OnEnter>
 						GameTooltip:SetOwner(self, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show "..self:GetText().." SpecScores",1,1,1)
-						GameTooltip:AddLine("Shows "..self:GetText().." SpecScores")
-						GameTooltip:AddLine("in item tooltips.")
+						GameTooltip:AddLine("Оцінка спеку: "..self:GetText(),1,1,1)
+						GameTooltip:AddLine("Показує в підказках речей, наскільки")
+						GameTooltip:AddLine("річ підходить цьому спеку.")
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>GameTooltip:Hide()</OnLeave>					
@@ -943,10 +943,10 @@
 					<OnEnter>
 						GameTooltip:SetOwner(GS_DetailCheck, "ANCHOR_Right")
 						GameTooltip:ClearLines(); 
-						GameTooltip:AddLine("Show Detail Item List",1,1,1)
-						GameTooltip:AddLine("Adds a list of each item and its")
-						GameTooltip:AddLine("GearScore a player has equiped to")
-						GameTooltip:AddLine("that player's tooltip.")
+						GameTooltip:AddLine("Перелік речей",1,1,1)
+						GameTooltip:AddLine("Додає в підказку гравця перелік")
+						GameTooltip:AddLine("його речей з GearScore")
+						GameTooltip:AddLine("кожної.")
 						GameTooltip:Show()
 					</OnEnter>		
 					<OnLeave>

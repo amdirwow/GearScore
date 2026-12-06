@@ -5,7 +5,7 @@ function CalculateCustomWeightScore(ItemLink, Tooltip)
 	local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo(ItemLink)
 	local Class = "ShamanCustomWeights"
 	local SumOfStats = 0
-	local GS_TempBonuses = BonusScanner:ScanItem(ItemLink)
+	local GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink)
 	local TotalDivisor = 0
 	for j,w in ipairs(GearScoreClassSpecList[Class]) do
 		TotalDivisor = 0
@@ -18,7 +18,7 @@ function CalculateCustomWeightScore(ItemLink, Tooltip)
 			SumOfStats = SumOfStats / GearScoreSpecWeights[Class][j]["Total"]
 		end
 		local Red, Green, Blue = GearScore_GetQuality(SumOfStats * 12.25 / GS_ItemTypes[ItemEquipLoc]["SlotMOD"])
-		Tooltip:AddLine(w.." CustomScore: "..floor(SumOfStats), Red, Blue, Green)
+		Tooltip:AddLine("Своя оцінка ("..GearScore_SpecDisplayName(w).."): "..floor(SumOfStats), Red, Blue, Green)
 	end
 end
 
@@ -28,8 +28,7 @@ for j = 1, 18 do
 	if ( j ~= 13 ) and ( j ~= 14 ) and ( j < 15 ) and ( GetInventoryItemLink("target", j) ) then
 		local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo(GetInventoryItemLink("target", j))
 		if ( ItemLink ) then
-		print("ItemNumber:", j)
-			local GS_TempBonuses = BonusScanner:ScanItem(ItemLink)
+			local GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink)
     		if GS_TempBonuses then
 				for i,v in pairs(GS_TempBonuses) do
 					GS_TempBonuses[i] = ( GS_TempBonuses[i] * (GearScoreClassStats[i] or 0 ) ) ^ 1.7095
@@ -50,7 +49,7 @@ function CalculateClasicItemScore_two(ItemLink, Tooltip, Red, Green, Blue)
 	local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo(ItemLink)
 	local Class, englishClass = UnitClass("player")
 	local SumOfStats = 0
-	local GS_TempBonuses = BonusScanner:ScanItem(ItemLink)
+	local GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink)
 	for j,w in ipairs(GearScoreClassSpecList[Class]) do
 	SumOfStats = 0
 		if ( GS_TempBonuses ) then 
@@ -60,7 +59,7 @@ function CalculateClasicItemScore_two(ItemLink, Tooltip, Red, Green, Blue)
 			SumOfStats = ((SumOfStats ^ ( 1/1.7095))) * 1.74
 		end
 		local Red, Green, Blue = GearScore_GetQuality(SumOfStats * 12.25 / GS_ItemTypes[ItemEquipLoc]["SlotMOD"])
-		Tooltip:AddLine(w.." SpecScore: "..floor(SumOfStats), Red, Blue, Green)
+		Tooltip:AddLine("Оцінка спеку ("..GearScore_SpecDisplayName(w).."): "..floor(SumOfStats), Red, Blue, Green)
 	end
 end
 
@@ -88,14 +87,14 @@ function CalculateClasicItemScore(ItemLink, Tooltip, Red, Green, Blue)
 			if ( GS_Settings["ShowSpecScores"][GearScoreClassSpecList[Class][j]] == 1 ) or ( ShowSpecScores ) then
 				local GearScore = Calculate_GearScoreClasicScore(ItemLink, Class, j)
 				local Red, Green, Blue = GearScore_GetQuality(GearScore * 11.25 / SlotMod)
-				Tooltip:AddLine(w.." SpecScore: "..floor(GearScore), Red, Blue, Green)
+				Tooltip:AddLine("Оцінка спеку ("..GearScore_SpecDisplayName(w).."): "..floor(GearScore), Red, Blue, Green)
 			end
 		end
 end
 
 function Calculate_GearScoreClasicScore(ItemLink, Class, Index)
 	local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo(ItemLink)
-	local GS_TempBonuses = BonusScanner:ScanItem(ItemLink)
+	local GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink)
 	if ( ItemEquipLoc == "INVTYPE_TRINKET" ) or ( ItemEquipLoc == "INVTYPE_RELIC" ) or ( ItemEquipLoc == "INVTYPE_SHIELD" ) or ( ItemEquipLoc == "INVTYPE_HOLDABLE" ) then
 		local SumOfNegativeStats = 0
 		for i,v in pairs(GS_TempBonuses) do
@@ -119,7 +118,7 @@ function Calculate_GearScoreClasicScore(ItemLink, Class, Index)
 		local StartPosition, EndPosition, FirstWord, RestOfString = string.find(ItemText, ":", 7)
 		ItemText = "item:33430"..string.sub(ItemText, StartPosition)
 		local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo(ItemText)
-		GS_TempBonuses = BonusScanner:ScanItem(ItemLink) 
+		GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink) 
 		if (GS_TempBonuses) then
 			for i,v in pairs(GS_TempBonuses) do
 			 	SumOfStats = SumOfStats + ((GearScoreSpecWeights[Class][Index][i] or 0 ) * (( v * (GearScoreClassStats[i] or 0 ) ) ^ 1.7095))
@@ -142,7 +141,7 @@ function Calculate_GearScoreClasicScore(ItemLink, Class, Index)
 		local StartPosition, EndPosition, FirstWord, RestOfString = string.find(ItemText, ":", 7)
 		ItemText = "item:4025"..string.sub(ItemText, StartPosition)
 		local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo(ItemText)
-		GS_TempBonuses = BonusScanner:ScanItem(ItemLink) 
+		GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink) 
 		if (GS_TempBonuses) then
 			for i,v in pairs(GS_TempBonuses) do
 			 	SumOfStats = SumOfStats + ((GearScoreSpecWeights[Class][Index][i] or 0 ) * (( v * (GearScoreClassStats[i] or 0 ) ) ^ 1.7095))
@@ -196,7 +195,7 @@ function GearScoreClassScan(Name)
 					local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo(GetInventoryItemLink("target", i))
 					if ( ItemLink ) then
 					
-						MetaGemMissing, RedGemMissing, BlueGemMissing, YellowGemMissing = BonusScanner:GetEmptySockets(ItemLink)
+						MetaGemMissing, RedGemMissing, BlueGemMissing, YellowGemMissing = GS_ItemStats:GetEmptySockets(ItemLink)
 						MissingGemCount = MissingGemCount + MetaGemMissing + RedGemMissing + BlueGemMissing + YellowGemMissing	
 							
 						if ( MetaGemMissing > 0 ) or ( BlueGemMissing > 0 ) or ( YellowGemMissing > 0 ) or ( RedGemMissing > 0 )then 
@@ -217,7 +216,7 @@ function GearScoreClassScan(Name)
 						if ( ItemSubString == "0" ) and ( GS_ItemTypes[ItemEquipLoc]["Enchantable"] )then
 							 table.insert(MissingEnchantTable, ItemEquipLoc)
 						end
-						local GS_TempBonuses = BonusScanner:ScanItem(ItemLink)
+						local GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink)
     					if GS_TempBonuses then
 							for i,v in pairs(GS_TempBonuses) do
 								if ( PlayersSumBonuses[i] ) then PlayersSumBonuses[i] = PlayersSumBonuses[i] + v else PlayersSumBonuses[i] = v; end
@@ -233,7 +232,7 @@ function GearScoreClassScan(Name)
 		        	SubLink = (string.sub(SubLink, 1, (string.find(SubLink, ":")) - 1))
 					local ItemName, ItemLink, ItemRarity, ItemLevel, ItemMinLevel, ItemType, ItemSubType, ItemStackCount, ItemEquipLoc, ItemTexture = GetItemInfo("item:"..SubLink)
 					if ( ItemLink ) then
-						local GS_TempBonuses = BonusScanner:ScanItem(ItemLink)
+						local GS_TempBonuses = GS_ItemStats:ScanItem(ItemLink)
     					if GS_TempBonuses then
 							for i,v in pairs(GS_TempBonuses) do
 								if ( PlayersSumBonuses[i] ) then PlayersSumBonuses[i] = PlayersSumBonuses[i] + v else PlayersSumBonuses[i] = v; end
@@ -306,7 +305,7 @@ function GS_CalculateSpecScore(Name, Class)
 	local Percent = _G["GS_SpecBar"..j]:GetValue()
 	local Red, Green, Blue = GearScore_GetQuality(GearScore)
 	_G["GS_SpecBar"..j.."PercentText"]:SetText("|cff"..string.format("%02x%02x%02x", Red * 255, Blue * 255, Green * 255)..floor(OriginalGearScore * Percent / 100).." |r(".._G["GS_SpecBar"..j]:GetValue().."%)")
-	_G["GS_SpecBar"..j.."GearSpecText"]:SetText(GearScoreClassSpecList[Class][j])
+	_G["GS_SpecBar"..j.."GearSpecText"]:SetText(GearScore_SpecDisplayName(GearScoreClassSpecList[Class][j]))
 
 	end
 end
@@ -429,7 +428,7 @@ end
 	_G["GS_SpecBar"..SpecSlot]:SetValue(floor((Percent + 0.005) * 100 )); _G["GS_SpecBar"..SpecSlot]:Show()
 	local Red, Green, Blue = GearScore_GetQuality(ClassGearScore)
 	_G["GS_SpecBar"..SpecSlot.."PercentText"]:SetText("|cff"..string.format("%02x%02x%02x", Red * 255, Blue * 255, Green * 255)..ClassGearScore.." |r("..floor((Percent + 0.005) * 100 ).."%)")
-	_G["GS_SpecBar"..SpecSlot.."GearSpecText"]:SetText(GearScoreClassSpecList[Class][SpecSlot])
+	_G["GS_SpecBar"..SpecSlot.."GearSpecText"]:SetText(GearScore_SpecDisplayName(GearScoreClassSpecList[Class][SpecSlot]))
 
 	if ( GearScoreSpecWeights[Class][i]["HITCAP"] ) then
 			GS_SpecialWeightsTips[i] =  GearScoreSpecWeights[Class][i]["HITCAP"] 
@@ -1036,11 +1035,11 @@ GearScoreClassStats = {
 }
 
 GearScoreClassStatsTranslation = {
-	["STR"] = "Strength",["AGI"] = "Agility",["STA"] = "Stamina",["INT"] = "Intellect",["SPI"] = "Spirit",["ARMOR"] = "Armor",
-	["BLOCK"] = "Block Rating",["BLOCKVALUE"] = "Sheild Block",["DODGE"] = "Dodge Rating",["PARRY"] = "Parry Rating",["RESILIENCE"] = "Resilience",
-	["ARMORPEN"] = "Armor Penetration",["EXPERTISE"] = "Expertise",["DEFENSE"] = "Defense Rating",["ATTACKPOWER"] = "Attack Power",
-	["RANGEDATTACKPOWER"] = "Ranged Attack Power",["CRIT"] = "Critical strike rating",["RANGEDCRIT"] = "Ranged critical strike rating",
-	["TOHIT"] = "Hit rating",["RANGEDHIT"] = "Ranged hit rating",["HASTE"] = "Haste rating",["SPELLPEN"] = "Spell Penetration",["SPELLPOW"] = "Spell Power",
-	["MANAREG"] = "Mana per 5",
+	["STR"] = "Сила",["AGI"] = "Спритність",["STA"] = "Витривалість",["INT"] = "Інтелект",["SPI"] = "Дух",["ARMOR"] = "Броня",
+	["BLOCK"] = "Рейтинг блокування",["BLOCKVALUE"] = "Показник блокування",["DODGE"] = "Рейтинг ухилення",["PARRY"] = "Рейтинг парирування",["RESILIENCE"] = "Стійкість",
+	["ARMORPEN"] = "Пробивання броні",["EXPERTISE"] = "Майстерність",["DEFENSE"] = "Рейтинг захисту",["ATTACKPOWER"] = "Сила атаки",
+	["RANGEDATTACKPOWER"] = "Сила атаки дальнього бою",["CRIT"] = "Рейтинг крит. удару",["RANGEDCRIT"] = "Рейтинг крит. удару (дальній бій)",
+	["TOHIT"] = "Рейтинг влучання",["RANGEDHIT"] = "Рейтинг влучання (дальній бій)",["HASTE"] = "Рейтинг швидкості",["SPELLPEN"] = "Проникність заклинань",["SPELLPOW"] = "Сила заклинань",
+	["MANAREG"] = "Мана за 5 с",
 }
 LibQTip = LibStub("LibQTipClick-1.1")

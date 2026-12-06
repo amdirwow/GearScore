@@ -21,10 +21,10 @@ function GearScoreLDB:Initialize()
 		OnTooltipShow = function(tooltip)
 			if not tooltip or not tooltip.AddLine then return end
 			tooltip:AddLine("GearScore",1,1,1)
-			tooltip:AddLine("|cff7fff7fClick|r to show GearScore profile UI.")
-			tooltip:AddLine("|cff7fff7fShift-click|r to show the GearScore database.")
+			tooltip:AddLine("|cff7fff7fКлік|r - профіль GearScore.")
+			tooltip:AddLine("|cff7fff7fShift+клік|r - база GearScore.")
 			--tooltip:AddLine("|cff7fff7fAlt-click|r to Prune the database of low GearScores.")
-			tooltip:AddLine("|cff7fff7fRight-click|r to show GearScore Options.")
+			tooltip:AddLine("|cff7fff7fПравий клік|r - налаштування GearScore.")
 			tooltip:AddLine(" ")
 		end,
 	});
